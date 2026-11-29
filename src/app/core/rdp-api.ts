@@ -11,10 +11,19 @@ import {
   AccrediaScopeMetadata,
   RdpVerificationReport,
   ScopeParseResponse,
+  VerificationProgressState,
+  VerificationStreamEvent,
   VerifyRdpRequestPayload,
 } from './rdp-types';
 
 const HISTORY_STORAGE_KEY = 'verilab_17025_history_v1';
+
+export class VerificationAbortedError extends Error {
+  constructor() {
+    super('Verifica annullata dall\'operatore.');
+    this.name = 'VerificationAbortedError';
+  }
+}
 
 @Injectable({
   providedIn: 'root',
@@ -38,6 +47,90 @@ export class RdpApi {
     );
     this.saveReportToHistory(report);
     return report;
+  }
+
+  async verifyRdpStream(
+    payload: VerifyRdpRequestPayload,
+    onProgress?: (state: VerificationProgressState) => void,
+    signal?: AbortSignal,
+  ): Promise<RdpVerificationReport> {
+    let response: Response;
+    try {
+      response = await fetch('/api/verify-rdp-stream', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new VerificationAbortedError();
+      }
+      throw new Error(
+        'Impossibile contattare il server di verifica. Riprova tra qualche istante.',
+      );
+    }
+
+    if (!response.ok && !response.body) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(errText || `Errore del server (${response.status}).`);
+    }
+
+    if (!response.body) {
+      return this.verifyRdp(payload);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalReport: RdpVerificationReport | null = null;
+
+    const processLine = (line: string): void => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      const evt = JSON.parse(trimmed) as VerificationStreamEvent;
+      if (evt.type === 'progress') {
+        onProgress?.({
+          step: evt.step,
+          percent: evt.percent,
+          label: evt.label,
+          detail: evt.detail,
+          parallelStreams: evt.parallelStreams,
+        });
+      } else if (evt.type === 'result') {
+        finalReport = evt.report;
+      } else if (evt.type === 'error') {
+        throw new Error(evt.error || 'Errore durante la verifica documentale.');
+      }
+    };
+
+    try {
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new VerificationAbortedError();
+      }
+      throw err;
+    }
+
+    if (!finalReport) {
+      throw new Error('Risposta incompleta dal server di verifica. Riprova.');
+    }
+
+    this.saveReportToHistory(finalReport);
+    return finalReport;
   }
 
   async parseAndActivateCustomScope(file: File): Promise<ScopeParseResponse> {

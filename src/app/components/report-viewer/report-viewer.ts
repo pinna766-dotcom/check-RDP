@@ -15,16 +15,19 @@ import {
   LoqFilterMode,
   LoqSortKey,
   SortDirection,
+  evaluateValueAgainstLimit,
   filterAccreditationRows,
   filterControlSections,
   filterLoqRows,
   getDocumentRoleLabel,
+  parseLessThanResultValue,
   sortAccreditationRows,
   sortLoqRows,
 } from '../../core/rdp-rules';
 import {
   ControlOutcome,
   DocumentRole,
+  LoqCheckRow,
   RdpVerificationReport,
 } from '../../core/rdp-types';
 
@@ -88,7 +91,7 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
         </div>
 
         <!-- Mandatory Accredia Scope Traceability Block -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-200 text-sm">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-slate-200 text-sm">
           <div>
             <p class="text-xs text-slate-500">Certificato Accredia (Controllo 2)</p>
             <p class="font-mono tabular-nums font-medium text-slate-900 mt-0.5">
@@ -117,6 +120,15 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
             </p>
             <p class="text-xs text-slate-500 mt-0.5">
               Marcatura non accr.: <span class="font-mono text-slate-800">{{ report().nonAccreditedLegendSymbol }}</span>
+            </p>
+          </div>
+          <div>
+            <p class="text-xs text-slate-500">Copertura parametri RDP</p>
+            <p class="font-mono tabular-nums font-medium text-slate-900 mt-0.5">
+              {{ report().accreditationMatrix.length }} / {{ totalParamsDetected() }} parametri
+            </p>
+            <p class="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+              Metodi ({{ report().accreditationMatrix.length }}) · LDQ ({{ report().loqChecks.length }})
             </p>
           </div>
         </div>
@@ -211,7 +223,7 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
             [class.text-slate-600]="activeTab() !== 'accreditation'"
             [class.hover:text-slate-900]="activeTab() !== 'accreditation'"
           >
-            Cross-check accreditamento ({{ report().accreditationMatrix.length }})
+            Metodi e accreditamento ({{ report().accreditationMatrix.length }})
           </button>
           <button
             type="button"
@@ -251,6 +263,52 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
           }
         </div>
       </div>
+
+      <!-- Visual Highlighting Legend & Toggle Strip -->
+      @if (activeTab() !== 'official_text') {
+        <div
+          class="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs no-print"
+          role="region"
+          aria-label="Legenda evidenziazione non conformità"
+        >
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-600">
+            <span class="font-semibold text-slate-800">Legenda evidenziazione:</span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-red-100 border border-red-300 shrink-0" aria-hidden="true"></span>
+              <span>Anomalia grave / Fuori limite</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-amber-100 border border-amber-300 shrink-0" aria-hidden="true"></span>
+              <span>Anomalia / Mancata verifica LDQ</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-slate-100 border border-slate-300 shrink-0" aria-hidden="true"></span>
+              <span>Non verificabile / Minore</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-white border border-slate-300 shrink-0" aria-hidden="true"></span>
+              <span>Conforme</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            (click)="toggleHighlighting()"
+            [attr.aria-pressed]="highlightNonConformities()"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            [class.bg-slate-900]="highlightNonConformities()"
+            [class.text-white]="highlightNonConformities()"
+            [class.border-slate-900]="highlightNonConformities()"
+            [class.bg-white]="!highlightNonConformities()"
+            [class.text-slate-700]="!highlightNonConformities()"
+            [class.border-slate-300]="!highlightNonConformities()"
+            [class.hover:bg-slate-50]="!highlightNonConformities()"
+          >
+            <mat-icon class="icon-sm">{{ highlightNonConformities() ? 'visibility' : 'visibility_off' }}</mat-icon>
+            <span>{{ highlightNonConformities() ? 'Evidenziazione attiva' : 'Evidenziazione disattiva' }}</span>
+          </button>
+        </div>
+      }
 
       <!-- Tab 1: 7 Controls Structured Report -->
       @if (activeTab() === 'controls') {
@@ -421,6 +479,16 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                         <p class="text-sm text-emerald-800">
                           Conforme — <span class="text-slate-600">{{ ctrl.summary }}</span>
                         </p>
+                        @if (ctrl.controlNumber === 2 && report().accreditationMatrix.length > 0) {
+                          <button
+                            type="button"
+                            (click)="openAccreditationTable()"
+                            class="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 whitespace-nowrap shrink-0 cursor-pointer no-print"
+                          >
+                            <mat-icon class="icon-sm">table_view</mat-icon>
+                            <span>Matrice metodi completa ({{ report().accreditationMatrix.length }} parametri)</span>
+                          </button>
+                        }
                         @if (ctrl.controlNumber === 5 && report().loqChecks.length > 0) {
                           <button
                             type="button"
@@ -436,6 +504,16 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         @if (ctrl.summary) {
                           <p class="text-sm text-slate-600">{{ ctrl.summary }}</p>
+                        }
+                        @if (ctrl.controlNumber === 2 && report().accreditationMatrix.length > 0) {
+                          <button
+                            type="button"
+                            (click)="openAccreditationTable()"
+                            class="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 whitespace-nowrap shrink-0 cursor-pointer no-print"
+                          >
+                            <mat-icon class="icon-sm">table_view</mat-icon>
+                            <span>Matrice metodi completa ({{ report().accreditationMatrix.length }} parametri)</span>
+                          </button>
                         }
                         @if (ctrl.controlNumber === 5 && report().loqChecks.length > 0) {
                           <button
@@ -464,8 +542,11 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                             <tbody class="divide-y divide-slate-200">
                               @for (finding of ctrl.findings; track finding.id) {
                                 <tr
-                                  class="align-top hover:bg-slate-50/70"
-                                  [class.bg-red-50/50]="finding.severity === 'GRAVE'"
+                                  class="align-top transition-colors"
+                                  [class.bg-red-50]="highlightNonConformities() && finding.severity === 'GRAVE'"
+                                  [class.bg-amber-50]="highlightNonConformities() && finding.severity === 'MEDIA'"
+                                  [class.bg-slate-50]="highlightNonConformities() && finding.severity === 'INFORMATIVA'"
+                                  [class.hover:bg-slate-50]="!highlightNonConformities()"
                                 >
                                   <td class="py-3 px-3.5 font-mono text-xs font-medium text-slate-900">
                                     {{ finding.location }}
@@ -491,7 +572,15 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                                   <td class="py-3 px-3.5 font-mono text-xs text-slate-800 leading-relaxed">
                                     {{ finding.expected }}
                                   </td>
-                                  <td class="py-3 px-3.5 font-mono text-xs text-slate-900 leading-relaxed">
+                                  <td
+                                    class="py-3 px-3.5 font-mono text-xs leading-relaxed"
+                                    [class.bg-red-100]="highlightNonConformities() && finding.severity === 'GRAVE'"
+                                    [class.text-red-900]="highlightNonConformities() && finding.severity === 'GRAVE'"
+                                    [class.font-semibold]="highlightNonConformities() && (finding.severity === 'GRAVE' || finding.severity === 'MEDIA')"
+                                    [class.bg-amber-100]="highlightNonConformities() && finding.severity === 'MEDIA'"
+                                    [class.text-amber-900]="highlightNonConformities() && finding.severity === 'MEDIA'"
+                                    [class.text-slate-900]="!(highlightNonConformities() && (finding.severity === 'GRAVE' || finding.severity === 'MEDIA'))"
+                                  >
                                     {{ finding.found }}
                                   </td>
                                 </tr>
@@ -522,14 +611,14 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 class="text-base font-semibold text-slate-900">
-                  Matrice Cross-Check Accreditamento (Controllo 2)
+                  Matrice Metodi e Accreditamento su tutti i parametri (Controllo 2)
                 </h2>
                 <p class="text-xs text-slate-500 mt-0.5">
-                  Confronto parametro + matrice + metodo tra RDP e Scope Accredia Rev. {{ report().scopeMetadata.revision }} ({{ report().scopeMetadata.date }})
+                  Verifica estesa a tutti i {{ report().accreditationMatrix.length }} parametri dell'RDP — confronto parametro + matrice + metodo con Scope Accredia Rev. {{ report().scopeMetadata.revision }} ({{ report().scopeMetadata.date }})
                 </p>
               </div>
               <span class="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
-                {{ filteredAccreditationMatrix().length }} / {{ report().accreditationMatrix.length }} prove
+                {{ filteredAccreditationMatrix().length }} / {{ report().accreditationMatrix.length }} parametri
               </span>
             </div>
 
@@ -674,16 +763,47 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
-                  @for (row of filteredAccreditationMatrix(); track row.parameter + row.page) {
-                    <tr class="hover:bg-slate-50/70 align-top" [class.bg-red-50/40]="row.severity === 'GRAVE'">
+                  @for (row of filteredAccreditationMatrix(); track $index + '-' + row.parameter + '-' + row.page) {
+                    <tr
+                      class="align-top transition-colors"
+                      [class.bg-red-50]="highlightNonConformities() && row.severity === 'GRAVE'"
+                      [class.bg-amber-50]="highlightNonConformities() && row.severity !== 'GRAVE' && row.outcome === 'ANOMALIA'"
+                      [class.bg-slate-50]="highlightNonConformities() && row.outcome === 'NON VERIFICABILE'"
+                      [class.hover:bg-slate-50]="!highlightNonConformities() || row.outcome === 'CONFORME'"
+                    >
                       <td class="py-3.5 px-4">
                         <p class="font-medium text-slate-900">{{ row.parameter }}</p>
                         <p class="text-xs text-slate-500 font-mono mt-0.5">{{ row.page }}</p>
                       </td>
                       <td class="py-3.5 px-4 text-slate-700">{{ row.rdpMatrix }}</td>
-                      <td class="py-3.5 px-4 font-mono text-xs text-slate-800">{{ row.rdpMethod }}</td>
-                      <td class="py-3.5 px-4 font-mono text-xs text-slate-700">
-                        {{ row.markedAsNonAccredited ? row.markerDetected : 'Nessuna' }}
+                      <td
+                        class="py-3.5 px-4 font-mono text-xs"
+                        [class.bg-red-100]="highlightNonConformities() && row.severity === 'GRAVE'"
+                        [class.text-red-900]="highlightNonConformities() && row.severity === 'GRAVE'"
+                        [class.font-semibold]="highlightNonConformities() && row.severity === 'GRAVE'"
+                        [class.text-slate-800]="!(highlightNonConformities() && row.severity === 'GRAVE')"
+                      >
+                        {{ row.rdpMethod }}
+                      </td>
+                      <td
+                        class="py-3.5 px-4 font-mono text-xs"
+                        [class.bg-red-100]="highlightNonConformities() && row.severity === 'GRAVE'"
+                        [class.text-red-900]="highlightNonConformities() && row.severity === 'GRAVE'"
+                        [class.bg-amber-100]="highlightNonConformities() && row.severity !== 'GRAVE' && row.outcome === 'ANOMALIA'"
+                        [class.text-amber-900]="highlightNonConformities() && row.severity !== 'GRAVE' && row.outcome === 'ANOMALIA'"
+                        [class.font-semibold]="highlightNonConformities() && row.outcome === 'ANOMALIA'"
+                        [class.text-slate-700]="!(highlightNonConformities() && row.outcome === 'ANOMALIA')"
+                      >
+                        <span>{{ row.markedAsNonAccredited ? row.markerDetected : 'Nessuna' }}</span>
+                        @if (row.severity === 'GRAVE' && !row.markedAsNonAccredited) {
+                          <span class="block font-sans text-[11px] font-semibold text-red-700 mt-0.5">
+                            Marcatura mancante
+                          </span>
+                        } @else if (row.severity !== 'GRAVE' && row.outcome === 'ANOMALIA' && row.markedAsNonAccredited) {
+                          <span class="block font-sans text-[11px] font-semibold text-amber-800 mt-0.5">
+                            Sotto-dichiarato
+                          </span>
+                        }
                       </td>
                       <td class="py-3.5 px-4 text-xs text-slate-700">
                         @if (row.matchedScopeMethod) {
@@ -755,11 +875,21 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                   </thead>
                   <tbody class="divide-y divide-slate-200">
                     @for (entry of report().dateTimeline; track entry.label + entry.displayValue) {
-                      <tr class="hover:bg-slate-50/70" [class.bg-red-50/40]="entry.status === 'anomalia'">
+                      <tr
+                        class="transition-colors"
+                        [class.bg-red-50]="highlightNonConformities() && entry.status === 'anomalia'"
+                        [class.bg-slate-50]="highlightNonConformities() && entry.status === 'non_verificabile'"
+                        [class.hover:bg-slate-50]="!highlightNonConformities() || entry.status === 'ok'"
+                      >
                         <td class="py-3 px-4 font-medium text-slate-900">
                           {{ entry.label }}
                         </td>
-                        <td class="py-3 px-4 font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        <td
+                          class="py-3 px-4 font-mono tabular-nums font-semibold whitespace-nowrap"
+                          [class.bg-red-100]="highlightNonConformities() && entry.status === 'anomalia'"
+                          [class.text-red-900]="highlightNonConformities() && entry.status === 'anomalia'"
+                          [class.text-slate-900]="!(highlightNonConformities() && entry.status === 'anomalia')"
+                        >
                           {{ entry.displayValue }}
                         </td>
                         <td class="py-3 px-4 text-xs text-slate-600">
@@ -797,22 +927,22 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
                 <div>
                   <h2 class="text-base font-semibold text-slate-900">
-                    Verifica Regola LDQ / LOQ su tutti i parametri (Controllo 5)
+                    Verifica Regola LDQ / LOQ e valori fuori limite (Controlli 4 e 5)
                   </h2>
                   <p class="text-xs text-slate-500 mt-0.5">
-                    Applicata e verificata su ogni parametro dell'RDP: LDQ / LOQ &le; Limite di legge / 10 (solo su limiti esplicitati nel PDF)
+                    Verifica estesa a tutti i parametri dell'RDP: LDQ / LOQ e valori &ldquo;&lt; X&rdquo; &le; Limite di legge / 10, con evidenziazione dei valori fuori limite
                   </p>
                 </div>
-                @if (report().loqChecks.length > 0) {
+                @if (normalizedLoqChecks().length > 0) {
                   <p class="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
-                    {{ filteredLoqChecks().length }} / {{ report().loqChecks.length }} parametri mostrati
+                    {{ filteredLoqChecks().length }} / {{ normalizedLoqChecks().length }} parametri mostrati
                   </p>
                 }
               </div>
 
-              @if (report().loqChecks.length > 0) {
+              @if (normalizedLoqChecks().length > 0) {
                 <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
-                  <div class="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg" role="group" aria-label="Filtra verifiche LDQ">
+                  <div class="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg" role="group" aria-label="Filtra verifiche LDQ e valori fuori limite">
                     <button
                       type="button"
                       (click)="loqFilter.set('all')"
@@ -823,19 +953,31 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                       [class.text-slate-600]="loqFilter() !== 'all'"
                       [class.hover:text-slate-900]="loqFilter() !== 'all'"
                     >
-                      Tutti ({{ report().loqChecks.length }})
+                      Tutti ({{ normalizedLoqChecks().length }})
+                    </button>
+                    <button
+                      type="button"
+                      (click)="loqFilter.set('out_of_limit')"
+                      class="px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                      [class.bg-white]="loqFilter() === 'out_of_limit'"
+                      [class.text-red-700]="loqFilter() === 'out_of_limit'"
+                      [class.shadow-sm]="loqFilter() === 'out_of_limit'"
+                      [class.text-slate-600]="loqFilter() !== 'out_of_limit'"
+                      [class.hover:text-slate-900]="loqFilter() !== 'out_of_limit'"
+                    >
+                      Fuori limite ({{ loqCounts().outOfLimit }})
                     </button>
                     <button
                       type="button"
                       (click)="loqFilter.set('anomalies')"
                       class="px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       [class.bg-white]="loqFilter() === 'anomalies'"
-                      [class.text-slate-900]="loqFilter() === 'anomalies'"
+                      [class.text-amber-800]="loqFilter() === 'anomalies'"
                       [class.shadow-sm]="loqFilter() === 'anomalies'"
                       [class.text-slate-600]="loqFilter() !== 'anomalies'"
                       [class.hover:text-slate-900]="loqFilter() !== 'anomalies'"
                     >
-                      Anomalie ({{ loqCounts().anomalies }})
+                      Anomalie LDQ ({{ loqCounts().anomalies }})
                     </button>
                     <button
                       type="button"
@@ -873,7 +1015,7 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                       type="search"
                       [formControl]="loqSearchControl"
                       (input)="loqSearchQuery.set(loqSearchControl.value)"
-                      placeholder="Cerca parametro o pagina..."
+                      placeholder="Cerca parametro, metodo o pagina..."
                       class="w-full pl-9 pr-3 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                     />
                   </div>
@@ -958,30 +1100,79 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-200">
-                    @for (row of filteredLoqChecks(); track row.parameter + row.page) {
-                      <tr class="hover:bg-slate-50/70 align-top" [class.bg-amber-50/50]="row.outcome === 'ANOMALIA'">
+                    @for (row of filteredLoqChecks(); track $index + '-' + row.parameter + '-' + row.page) {
+                      <tr
+                        class="align-top transition-colors"
+                        [class.bg-red-50]="highlightNonConformities() && row.exceedsLegalLimit"
+                        [class.bg-amber-50]="highlightNonConformities() && !row.exceedsLegalLimit && row.outcome === 'ANOMALIA'"
+                        [class.bg-slate-50]="highlightNonConformities() && !row.exceedsLegalLimit && row.outcome === 'NON VERIFICABILE'"
+                        [class.hover:bg-slate-50]="!highlightNonConformities() || (!row.exceedsLegalLimit && row.outcome === 'CONFORME')"
+                      >
                         <td class="py-3 px-4">
                           <span class="font-medium text-slate-900">{{ row.parameter }}</span>
-                          <span class="block text-xs text-slate-500 font-mono">{{ row.page }}</span>
+                          <span class="block text-xs text-slate-500 font-mono">
+                            {{ row.page }}
+                            @if (row.rdpMethod) {
+                              <span> · {{ row.rdpMethod }}</span>
+                            }
+                          </span>
                         </td>
-                        <td class="py-3 px-4 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                          {{ row.valueDisplay }}{{ row.unit ? ' ' + row.unit : '' }}
+                        <td
+                          class="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap"
+                          [class.bg-red-100]="highlightNonConformities() && row.exceedsLegalLimit"
+                          [class.text-red-900]="row.exceedsLegalLimit"
+                          [class.bg-amber-100]="highlightNonConformities() && !row.exceedsLegalLimit && row.loqDerivedFromLessThanResult && row.outcome === 'ANOMALIA'"
+                          [class.text-amber-900]="!row.exceedsLegalLimit && row.loqDerivedFromLessThanResult && row.outcome === 'ANOMALIA'"
+                          [class.font-semibold]="row.exceedsLegalLimit || (row.loqDerivedFromLessThanResult && row.outcome === 'ANOMALIA')"
+                          [class.text-slate-800]="!row.exceedsLegalLimit && !(row.loqDerivedFromLessThanResult && row.outcome === 'ANOMALIA')"
+                        >
+                          <span>{{ row.valueDisplay }}{{ row.unit ? ' ' + row.unit : '' }}</span>
+                          @if (row.exceedsLegalLimit) {
+                            <span class="flex items-center justify-end gap-1 font-sans text-[11px] font-semibold text-red-700 mt-0.5">
+                              <mat-icon class="icon-sm">error_outline</mat-icon>
+                              <span>Fuori limite</span>
+                            </span>
+                          } @else if (row.loqDerivedFromLessThanResult && row.outcome === 'ANOMALIA') {
+                            <span class="flex items-center justify-end gap-1 font-sans text-[11px] font-semibold text-amber-800 mt-0.5">
+                              <mat-icon class="icon-sm">warning_amber</mat-icon>
+                              <span>&lt; non &le; Lim/10</span>
+                            </span>
+                          }
                         </td>
-                        <td class="py-3 px-4 text-right font-mono tabular-nums text-slate-900">
+                        <td
+                          class="py-3 px-4 text-right font-mono tabular-nums"
+                          [class.bg-amber-100]="highlightNonConformities() && row.outcome === 'ANOMALIA'"
+                          [class.text-amber-900]="highlightNonConformities() && row.outcome === 'ANOMALIA'"
+                          [class.font-semibold]="highlightNonConformities() && row.outcome === 'ANOMALIA'"
+                          [class.text-slate-900]="!(highlightNonConformities() && row.outcome === 'ANOMALIA')"
+                        >
                           {{ row.loqDisplay }}
                         </td>
-                        <td class="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                        <td
+                          class="py-3 px-4 text-right font-mono tabular-nums"
+                          [class.text-red-900]="row.exceedsLegalLimit"
+                          [class.font-semibold]="row.exceedsLegalLimit"
+                          [class.text-slate-700]="!row.exceedsLegalLimit"
+                        >
                           {{ row.legalLimitDisplay }}
                         </td>
                         <td class="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                           {{ row.thresholdDisplay }}
                         </td>
                         <td
-                          class="py-3 px-4 text-right font-mono tabular-nums font-medium whitespace-nowrap"
-                          [class.text-red-700]="row.outcome === 'ANOMALIA'"
+                          class="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap"
+                          [class.bg-amber-100]="highlightNonConformities() && row.outcome === 'ANOMALIA'"
+                          [class.text-red-800]="row.outcome === 'ANOMALIA'"
+                          [class.font-bold]="row.outcome === 'ANOMALIA'"
+                          [class.font-medium]="row.outcome !== 'ANOMALIA'"
                           [class.text-slate-800]="row.outcome !== 'ANOMALIA'"
                         >
-                          {{ row.ratioPercent !== null ? row.ratioPercent + '%' : '—' }}
+                          <span>{{ row.ratioPercent !== null ? row.ratioPercent + '%' : '—' }}</span>
+                          @if (row.outcome === 'ANOMALIA') {
+                            <span class="block font-sans text-[11px] font-semibold text-amber-800 mt-0.5">
+                              LDQ &gt; 10%
+                            </span>
+                          }
                         </td>
                         <td class="py-3 px-4">
                           <div
@@ -993,6 +1184,11 @@ type ReportTab = 'controls' | 'accreditation' | 'dates_loq' | 'official_text';
                             <mat-icon class="icon-sm">{{ outcomeIcon(row.outcome) }}</mat-icon>
                             <span>{{ row.outcome }}</span>
                           </div>
+                          @if (row.exceedsLegalLimit && row.exceedsLimitNote) {
+                            <p class="text-xs font-semibold text-red-700 mt-1 max-w-xs">
+                              {{ row.exceedsLimitNote }}
+                            </p>
+                          }
                           @if (row.note) {
                             <p class="text-xs text-slate-600 mt-1 max-w-xs">{{ row.note }}</p>
                           }
@@ -1046,6 +1242,7 @@ export class ReportViewer {
 
   readonly activeTab = signal<ReportTab>('controls');
   readonly copied = signal<boolean>(false);
+  readonly highlightNonConformities = signal<boolean>(true);
 
   readonly controlFilter = signal<ControlFilterMode>('all');
   readonly controlSearchControl = new FormControl<string>('', {nonNullable: true});
@@ -1113,9 +1310,37 @@ export class ReportViewer {
     ),
   );
 
+  readonly normalizedLoqChecks = computed<LoqCheckRow[]>(() =>
+    this.report().loqChecks.map((row) => {
+      const hasLessThan =
+        typeof row.loqDerivedFromLessThanResult === 'boolean'
+          ? row.loqDerivedFromLessThanResult
+          : parseLessThanResultValue(row.valueDisplay) !== null;
+
+      if (typeof row.exceedsLegalLimit === 'boolean') {
+        return hasLessThan === row.loqDerivedFromLessThanResult
+          ? row
+          : {...row, loqDerivedFromLessThanResult: hasLessThan};
+      }
+      const evalRes = evaluateValueAgainstLimit(
+        row.valueDisplay,
+        row.unit,
+        row.legalLimitValue,
+        row.legalLimitDisplay,
+      );
+      return {
+        ...row,
+        loqDerivedFromLessThanResult: hasLessThan,
+        exceedsLegalLimit: evalRes.exceeds,
+        exceedsLimitNote: evalRes.note,
+      };
+    }),
+  );
+
   readonly loqCounts = computed(() => {
-    const rows = this.report().loqChecks;
+    const rows = this.normalizedLoqChecks();
     return {
+      outOfLimit: rows.filter((r) => Boolean(r.exceedsLegalLimit)).length,
       anomalies: rows.filter((r) => r.outcome === 'ANOMALIA').length,
       compliant: rows.filter((r) => r.outcome === 'CONFORME').length,
       unverifiable: rows.filter((r) => r.outcome === 'NON VERIFICABILE').length,
@@ -1125,7 +1350,7 @@ export class ReportViewer {
   readonly filteredLoqChecks = computed(() =>
     sortLoqRows(
       filterLoqRows(
-        this.report().loqChecks,
+        this.normalizedLoqChecks(),
         this.loqFilter(),
         this.loqSearchQuery(),
       ),
@@ -1133,6 +1358,10 @@ export class ReportViewer {
       this.loqSortDir(),
     ),
   );
+
+  toggleHighlighting(): void {
+    this.highlightNonConformities.update((v) => !v);
+  }
 
   toggleQuickFilter(mode: Exclude<ControlFilterMode, 'all'>): void {
     if (this.activeTab() === 'controls' && this.controlFilter() === mode) {
@@ -1154,6 +1383,18 @@ export class ReportViewer {
       const target = document.getElementById(`controllo-${controlNumber}`);
       target?.scrollIntoView({behavior: 'smooth', block: 'start'});
     }, 0);
+  }
+
+  readonly totalParamsDetected = computed(() =>
+    Math.max(
+      this.report().totalParametersDetected ?? 0,
+      this.report().accreditationMatrix.length,
+      this.report().loqChecks.length,
+    ),
+  );
+
+  openAccreditationTable(): void {
+    this.activeTab.set('accreditation');
   }
 
   openLoqTable(): void {

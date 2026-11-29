@@ -12,6 +12,7 @@ import {MatIconModule} from '@angular/material/icon';
 import {DEFAULT_ACCREDIA_PDF_URL} from '../../core/accredia-eurolab-data';
 import {RdpApi} from '../../core/rdp-api';
 import {
+  MAX_DOCUMENTS_PER_REQUEST,
   MAX_PDF_SIZE_BYTES,
   detectDocumentRole,
   getDocumentRoleLabel,
@@ -21,6 +22,8 @@ import {
   AccrediaScopeMetadata,
   DocumentRole,
   UploadedPdfDocument,
+  VerificationProgressState,
+  VerificationProgressStep,
 } from '../../core/rdp-types';
 
 export interface RunVerificationEvent {
@@ -129,7 +132,7 @@ export interface RunVerificationEvent {
             </p>
           </div>
           <div class="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">
-            {{ queuedFiles().length }} / 6 PDF caricati
+            {{ queuedFiles().length }} / {{ maxDocuments }} PDF caricati
           </div>
         </div>
 
@@ -150,7 +153,7 @@ export interface RunVerificationEvent {
                 Trascina qui i PDF della pratica oppure selezionali dal dispositivo
               </p>
               <p class="text-xs text-slate-500">
-                Formati supportati: PDF testuali · Max 15 MB per file · Fino a 6 documenti per verifica
+                Formati supportati: PDF testuali · Max 15 MB per file · Fino a {{ maxDocuments }} documenti in parallelo
               </p>
             </div>
             <label
@@ -173,10 +176,21 @@ export interface RunVerificationEvent {
         <!-- Queued PDF Files Table -->
         @if (queuedFiles().length > 0) {
           <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-slate-900">
-                Documenti allegati alla pratica
-              </h3>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h3 class="text-sm font-semibold text-slate-900">
+                  Documenti allegati alla pratica
+                </h3>
+                <span class="text-xs font-mono tabular-nums text-slate-500">
+                  {{ queueSummaryText() }}
+                </span>
+                @if (parallelStreamCount() > 1) {
+                  <span class="inline-flex items-center gap-1 text-xs font-medium text-blue-700">
+                    <mat-icon class="icon-sm">bolt</mat-icon>
+                    <span>Analisi parallela ({{ parallelStreamCount() }} flussi)</span>
+                  </span>
+                }
+              </div>
               <button
                 type="button"
                 (click)="clearAllFiles()"
@@ -266,6 +280,64 @@ export interface RunVerificationEvent {
           </div>
         </div>
 
+        @if (isVerifying() && verifyProgress(); as progress) {
+          <div
+            role="status"
+            aria-live="polite"
+            class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3"
+          >
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <mat-icon class="icon-sm text-blue-700 animate-spin shrink-0">sync</mat-icon>
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-slate-900 truncate">{{ progress.label }}</p>
+                  @if (progress.detail) {
+                    <p class="text-xs text-slate-500 truncate">{{ progress.detail }}</p>
+                  }
+                </div>
+              </div>
+
+              <div class="flex items-center gap-3 shrink-0">
+                <span class="text-xs font-mono tabular-nums font-semibold text-slate-700">
+                  {{ progress.percent }}%
+                </span>
+                <button
+                  type="button"
+                  (click)="cancelVerification.emit()"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <mat-icon class="icon-sm">close</mat-icon>
+                  <span>Annulla</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                class="h-full bg-blue-700 transition-all duration-300"
+                [style.width.%]="progress.percent"
+              ></div>
+            </div>
+
+            <ol class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5 text-xs">
+              @for (stage of progressStages; track stage.key) {
+                <li
+                  class="flex items-center gap-1.5"
+                  [class.text-emerald-700]="isStageDone(stage.key, progress.step)"
+                  [class.text-blue-700]="progress.step === stage.key"
+                  [class.font-semibold]="progress.step === stage.key"
+                  [class.text-slate-400]="!isStageDone(stage.key, progress.step) && progress.step !== stage.key"
+                >
+                  <mat-icon class="icon-sm shrink-0">
+                    {{ isStageDone(stage.key, progress.step) ? 'check_circle' : (progress.step === stage.key ? 'radio_button_checked' : 'radio_button_unchecked') }}
+                  </mat-icon>
+                  <span class="truncate">{{ stage.label }}</span>
+                </li>
+              }
+            </ol>
+          </div>
+        }
+
         @if (validationError() || apiError()) {
           <div
             role="alert"
@@ -317,7 +389,7 @@ export interface RunVerificationEvent {
             class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             @if (isVerifying()) {
-              <mat-icon class="icon-sm animate-spin">progress_activity</mat-icon>
+              <mat-icon class="icon-sm animate-spin">sync</mat-icon>
               <span>Analisi documentale in corso...</span>
             } @else {
               <mat-icon class="icon-sm">fact_check</mat-icon>
@@ -335,20 +407,30 @@ export class UploadWorkspace {
   readonly scopeMetadata = input.required<AccrediaScopeMetadata>();
   readonly scopeCount = input.required<number>();
   readonly isVerifying = input<boolean>(false);
+  readonly verifyProgress = input<VerificationProgressState | null>(null);
   readonly isParsingScope = input<boolean>(false);
   readonly apiError = input<string | null>(null);
   readonly scopeError = input<string | null>(null);
 
   readonly runVerification = output<RunVerificationEvent>();
+  readonly cancelVerification = output<void>();
   readonly loadDemo = output<'anomalies' | 'compliant'>();
   readonly replaceScope = output<File>();
   readonly resetScope = output<void>();
   readonly inspectScope = output<void>();
 
   readonly defaultPdfUrl = DEFAULT_ACCREDIA_PDF_URL;
+  readonly maxDocuments = MAX_DOCUMENTS_PER_REQUEST;
   readonly queuedFiles = signal<UploadedPdfDocument[]>([]);
   readonly isDragging = signal<boolean>(false);
   readonly validationError = signal<string | null>(null);
+
+  readonly progressStages: {key: VerificationProgressStep; label: string}[] = [
+    {key: 'validating', label: 'Validazione PDF'},
+    {key: 'analyzing', label: 'Analisi parallela'},
+    {key: 'continuing', label: 'Copertura totale'},
+    {key: 'reconciling', label: 'Cross-check 17025'},
+  ];
 
   readonly samplingOverrideControl = new FormControl<'auto' | 'laboratorio' | 'cliente'>('auto', {
     nonNullable: true,
@@ -358,6 +440,32 @@ export class UploadWorkspace {
   readonly hasRdpInQueue = computed(() =>
     this.queuedFiles().some((f) => f.role === 'rdp'),
   );
+
+  readonly parallelStreamCount = computed(() => {
+    const files = this.queuedFiles();
+    const rdpCount = files.filter((f) => f.role === 'rdp').length;
+    const hasSampling = files.some(
+      (f) => f.role === 'piano_campionamento' || f.role === 'verbale_campionamento',
+    );
+    return Math.max(rdpCount, files.length > 0 ? 1 : 0) + (hasSampling ? 1 : 0);
+  });
+
+  readonly queueSummaryText = computed(() => {
+    const files = this.queuedFiles();
+    const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+    const rdpCount = files.filter((f) => f.role === 'rdp').length;
+    const pianoCount = files.filter((f) => f.role === 'piano_campionamento').length;
+    const verbaleCount = files.filter((f) => f.role === 'verbale_campionamento').length;
+    const legCount = files.filter((f) => f.role === 'legenda_allegato').length;
+
+    const parts: string[] = [];
+    if (rdpCount > 0) parts.push(`${rdpCount} RDP`);
+    if (pianoCount > 0) parts.push(`${pianoCount} Piano`);
+    if (verbaleCount > 0) parts.push(`${verbaleCount} Verbale`);
+    if (legCount > 0) parts.push(`${legCount} Legenda`);
+    parts.push(this.formatBytes(totalBytes));
+    return parts.join(' · ');
+  });
 
   onDragOver(event: DragEvent): void {
     event.preventDefault();
@@ -398,7 +506,9 @@ export class UploadWorkspace {
   private async addFiles(files: File[]): Promise<void> {
     this.validationError.set(null);
     const current = this.queuedFiles();
-    const added: UploadedPdfDocument[] = [];
+    const existingKeys = new Set(current.map((d) => `${d.name}::${d.sizeBytes}`));
+    const remainingSlots = Math.max(0, this.maxDocuments - current.length);
+    const eligible: File[] = [];
 
     for (const file of files) {
       if (!file.name.toLowerCase().endsWith('.pdf')) {
@@ -413,26 +523,52 @@ export class UploadWorkspace {
         );
         continue;
       }
-      if (current.length + added.length >= 6) {
+      const key = `${file.name}::${file.size}`;
+      if (existingKeys.has(key)) {
+        continue;
+      }
+      if (eligible.length >= remainingSlots) {
         this.validationError.set(
-          'Limite massimo di 6 file PDF per singola verifica raggiunto.',
+          `Limite massimo di ${this.maxDocuments} file PDF per singola verifica raggiunto.`,
         );
         break;
       }
-
-      const base64Data = await this.api.readFileAsBase64(file);
-      added.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name: file.name,
-        sizeBytes: file.size,
-        role: detectDocumentRole(file.name),
-        base64Data,
-      });
+      existingKeys.add(key);
+      eligible.push(file);
     }
+
+    if (eligible.length === 0) return;
+
+    // Parallel FileReader base64 encoding for instant multi-attachment intake
+    const added = await Promise.all(
+      eligible.map(async (file, idx): Promise<UploadedPdfDocument> => {
+        const base64Data = await this.api.readFileAsBase64(file);
+        return {
+          id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+          name: file.name,
+          sizeBytes: file.size,
+          role: detectDocumentRole(file.name),
+          base64Data,
+        };
+      }),
+    );
 
     if (added.length > 0) {
       this.queuedFiles.update((list) => [...list, ...added]);
     }
+  }
+
+  isStageDone(
+    stageKey: VerificationProgressStep,
+    currentStep: VerificationProgressStep,
+  ): boolean {
+    const order: VerificationProgressStep[] = [
+      'validating',
+      'analyzing',
+      'continuing',
+      'reconciling',
+    ];
+    return order.indexOf(stageKey) < order.indexOf(currentStep);
   }
 
   onRoleChange(id: string, event: Event): void {

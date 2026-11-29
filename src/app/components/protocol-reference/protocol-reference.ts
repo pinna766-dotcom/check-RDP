@@ -78,8 +78,9 @@ export class ProtocolReference {
     {
       number: '02',
       title: 'Marcatura metodi accreditati',
-      scope: 'Cross-check esclusivo con lo scope Accredia allegato',
+      scope: 'Esteso a tutti i parametri dell\'RDP (scope Accredia allegato)',
       criteria: [
+        'Scansione integrale di tutti i parametri presenti su ogni pagina dell\'RDP (conformi, anomali, non accreditati o subappaltati) senza omissioni.',
         'Confronto rigoroso su combinazione parametro + stessa matrice + metodo di prova (incluse norme combinate con "+" o virgola).',
         'Il simbolo (1) nello scope ("matrice assimilabile") è una condizione regolare e non genera anomalia.',
         'Assente dallo scope (o sospeso con (*)) senza marcatura di non accreditamento nell\'RDP -> ANOMALIA GRAVE (sovra-dichiarazione).',
@@ -108,13 +109,13 @@ export class ProtocolReference {
     },
     {
       number: '05',
-      title: 'Regola LDQ / LOQ',
+      title: 'Regola LDQ / LOQ e valori "< X"',
       scope: 'Applicata e verificata su tutti i parametri dell\'RDP',
       criteria: [
-        'Estrazione integrale di ogni parametro presente nel Rapporto di Prova (incluse le diciture LDQ, LdQ, LOQ, L.Q. e i valori riportati come "< X").',
-        'Verifica matematica deterministica su ogni parametro dotato di limite esplicitato nel PDF: LDQ / LOQ <= (limite di legge / 10).',
-        'In caso di violazione, segnala anomalia riportando parametro, LDQ dichiarato, limite dichiarato, soglia Limite/10 e rapporto percentuale.',
-        'Per i parametri privi di limite di legge o di LDQ nel PDF, il parametro resta comunque censito in tabella con esito NON VERIFICABILE (nessun limite viene recuperato da fonti esterne).',
+        'Estrazione integrale di ogni parametro presente nel Rapporto di Prova (incluse le diciture LDQ, LdQ, LOQ, L.Q. e i risultati espressi come "inferiore a" con simbolo, es. "< X", "≤ X", "<= X", "inferiore a X").',
+        'Verifica matematica deterministica su ogni parametro dotato di limite esplicitato nel PDF: sia l\'LDQ/LOQ sia l\'eventuale valore "inferiore a" (< X) devono essere almeno 10 volte inferiori al limite di legge (<= Limite / 10).',
+        'In caso di violazione, segnala anomalia riportando parametro, valore "< X" / LDQ dichiarato, limite dichiarato, soglia Limite/10 e rapporto percentuale.',
+        'Per i parametri privi di limite di legge nel PDF, il parametro resta comunque censito in tabella con esito NON VERIFICABILE (nessun limite viene recuperato da fonti esterne).',
       ],
     },
     {

@@ -90,6 +90,7 @@ export interface DateTimelineEntry {
 
 export interface LoqCheckRow {
   parameter: string;
+  rdpMethod?: string;
   valueDisplay: string;
   unit: string;
   loqValue: number | null;
@@ -101,6 +102,9 @@ export interface LoqCheckRow {
   outcome: ControlOutcome;
   note: string;
   page: string;
+  loqDerivedFromLessThanResult?: boolean;
+  exceedsLegalLimit?: boolean;
+  exceedsLimitNote?: string;
 }
 
 export interface RdpVerificationReport {
@@ -113,6 +117,7 @@ export interface RdpVerificationReport {
   nonAccreditedLegendSymbol: string;
   uploadedDocumentNames: {name: string; role: DocumentRole}[];
   scopeMetadata: AccrediaScopeMetadata;
+  totalParametersDetected?: number;
   controls: ControlSectionResult[];
   accreditationMatrix: AccreditationCheckRow[];
   dateTimeline: DateTimelineEntry[];
@@ -132,9 +137,32 @@ export interface VerifyRdpRequestPayload {
     name: string;
     base64Data: string;
   };
+  customScopeData?: {
+    metadata: AccrediaScopeMetadata;
+    entries: AccrediaScopeEntry[];
+  };
   nonAccreditedSymbolOverride?: string;
   samplingResponsibilityOverride?: 'auto' | 'laboratorio' | 'cliente';
 }
+
+export type VerificationProgressStep =
+  | 'validating'
+  | 'analyzing'
+  | 'continuing'
+  | 'reconciling';
+
+export interface VerificationProgressState {
+  step: VerificationProgressStep;
+  percent: number;
+  label: string;
+  detail?: string;
+  parallelStreams?: number;
+}
+
+export type VerificationStreamEvent =
+  | ({type: 'progress'} & VerificationProgressState)
+  | {type: 'result'; report: RdpVerificationReport}
+  | {type: 'error'; error: string; retryable?: boolean; code?: string};
 
 export interface ScopeParseResponse {
   metadata: AccrediaScopeMetadata;

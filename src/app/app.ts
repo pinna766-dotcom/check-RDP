@@ -20,9 +20,12 @@ import {
   buildDemoWastewaterAnomalyReport,
 } from './core/demo-cases';
 import {formatGeminiApiError} from './core/gemini-resilience';
-import {RdpApi} from './core/rdp-api';
+import {RdpApi, VerificationAbortedError} from './core/rdp-api';
 import {OFFICIAL_DISCLAIMER} from './core/rdp-rules';
-import {RdpVerificationReport} from './core/rdp-types';
+import {
+  RdpVerificationReport,
+  VerificationProgressState,
+} from './core/rdp-types';
 
 type ActiveSection = 'verify' | 'scope' | 'history' | 'protocol';
 
@@ -48,7 +51,9 @@ export class App {
 
   readonly currentReport = signal<RdpVerificationReport | null>(null);
   readonly isVerifying = signal<boolean>(false);
+  readonly verifyProgress = signal<VerificationProgressState | null>(null);
   readonly verifyError = signal<string | null>(null);
+  private activeAbortController: AbortController | null = null;
 
   readonly isParsingScope = signal<boolean>(false);
   readonly scopeError = signal<string | null>(null);
@@ -60,7 +65,7 @@ export class App {
 
   readonly checklistSteps = [
     {num: '01', title: 'Refusi ed errori di battitura', detail: 'Intestazioni, parametri, unità di misura'},
-    {num: '02', title: 'Marcatura metodi accreditati', detail: 'Cross-check matrice + norme combinate'},
+    {num: '02', title: 'Marcatura metodi accreditati', detail: 'Esteso a tutti i parametri (matrice + norme combinate)'},
     {num: '03', title: 'Coerenza date', detail: 'Prelievo ≤ Ingresso ≤ Analisi ≤ Emissione'},
     {num: '04', title: 'Valori analitici', detail: 'Unità, plausibilità e marcature fuori limite'},
     {num: '05', title: 'Regola LDQ / LOQ', detail: 'LDQ ≤ Limite/10 verificata su tutti i parametri'},
@@ -83,28 +88,65 @@ export class App {
   }
 
   async onRunVerification(event: RunVerificationEvent): Promise<void> {
+    this.activeAbortController?.abort();
+    const controller = new AbortController();
+    this.activeAbortController = controller;
+
     this.isVerifying.set(true);
     this.verifyError.set(null);
+    this.verifyProgress.set({
+      step: 'validating',
+      percent: 6,
+      label: 'Preparazione e invio allegati al servizio di verifica...',
+      detail: `${event.documents.length} ${event.documents.length === 1 ? 'file PDF' : 'file PDF'}`,
+    });
 
     try {
       const customScope = this.api.customScopePdf();
-      const report = await this.api.verifyRdp({
-        documents: event.documents.map((d) => ({
-          name: d.name,
-          role: d.role,
-          base64Data: d.base64Data,
-        })),
-        useDefaultScope: customScope === null,
-        customScopePdf: customScope ?? undefined,
-        nonAccreditedSymbolOverride: event.nonAccreditedSymbolOverride || undefined,
-        samplingResponsibilityOverride: event.samplingResponsibilityOverride,
-      });
+      const useDefaultScope = customScope === null;
+      const report = await this.api.verifyRdpStream(
+        {
+          documents: event.documents.map((d) => ({
+            name: d.name,
+            role: d.role,
+            base64Data: d.base64Data,
+          })),
+          useDefaultScope,
+          customScopePdf: customScope ?? undefined,
+          customScopeData: useDefaultScope
+            ? undefined
+            : {
+                metadata: this.api.activeScopeMetadata(),
+                entries: this.api.activeScopeEntries(),
+              },
+          nonAccreditedSymbolOverride:
+            event.nonAccreditedSymbolOverride || undefined,
+          samplingResponsibilityOverride: event.samplingResponsibilityOverride,
+        },
+        (progress) => this.verifyProgress.set(progress),
+        controller.signal,
+      );
       this.currentReport.set(report);
     } catch (err: unknown) {
-      this.verifyError.set(this.extractErrorMessage(err));
+      if (err instanceof VerificationAbortedError) {
+        this.verifyError.set(null);
+      } else {
+        this.verifyError.set(this.extractErrorMessage(err));
+      }
     } finally {
+      if (this.activeAbortController === controller) {
+        this.activeAbortController = null;
+      }
       this.isVerifying.set(false);
+      this.verifyProgress.set(null);
     }
+  }
+
+  onCancelVerification(): void {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.isVerifying.set(false);
+    this.verifyProgress.set(null);
   }
 
   onLoadDemo(kind: 'anomalies' | 'compliant'): void {
