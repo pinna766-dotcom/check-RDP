@@ -1,0 +1,236 @@
+<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+  <!-- Top Bar (Strict 3-Zone Contract) -->
+  <header class="sticky top-0 z-30 bg-white border-b border-slate-200 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <!-- Zone 1: Single-line Brand Wordmark -->
+      <button
+        type="button"
+        (click)="startNewVerification()"
+        class="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer hover:text-blue-800 transition-colors"
+      >
+        VeriLab 17025
+      </button>
+
+      <!-- Zone 2: Concise single-line nav links -->
+      <nav class="hidden md:flex items-center gap-6 text-sm font-medium" aria-label="Navigazione principale">
+        <button
+          type="button"
+          (click)="navigateTo('verify')"
+          class="py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          [class.border-slate-900]="activeSection() === 'verify'"
+          [class.text-slate-900]="activeSection() === 'verify'"
+          [class.border-transparent]="activeSection() !== 'verify'"
+          [class.text-slate-600]="activeSection() !== 'verify'"
+          [class.hover:text-slate-900]="activeSection() !== 'verify'"
+        >
+          Verifica RDP
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('scope')"
+          class="py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          [class.border-slate-900]="activeSection() === 'scope'"
+          [class.text-slate-900]="activeSection() === 'scope'"
+          [class.border-transparent]="activeSection() !== 'scope'"
+          [class.text-slate-600]="activeSection() !== 'scope'"
+          [class.hover:text-slate-900]="activeSection() !== 'scope'"
+        >
+          Scope Accredia
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('history')"
+          class="py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          [class.border-slate-900]="activeSection() === 'history'"
+          [class.text-slate-900]="activeSection() === 'history'"
+          [class.border-transparent]="activeSection() !== 'history'"
+          [class.text-slate-600]="activeSection() !== 'history'"
+          [class.hover:text-slate-900]="activeSection() !== 'history'"
+        >
+          Storico@if (historyCount() > 0) {<span class="ml-1 font-mono text-xs text-slate-500">({{ historyCount() }})</span>}
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('protocol')"
+          class="py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          [class.border-slate-900]="activeSection() === 'protocol'"
+          [class.text-slate-900]="activeSection() === 'protocol'"
+          [class.border-transparent]="activeSection() !== 'protocol'"
+          [class.text-slate-600]="activeSection() !== 'protocol'"
+          [class.hover:text-slate-900]="activeSection() !== 'protocol'"
+        >
+          Protocollo
+        </button>
+      </nav>
+
+      <!-- Zone 3: Single Primary Action + Mobile Menu Trigger -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          (click)="startNewVerification()"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <mat-icon class="icon-sm">add</mat-icon>
+          <span>Nuova verifica</span>
+        </button>
+
+        <button
+          type="button"
+          (click)="mobileMenuOpen.set(!mobileMenuOpen())"
+          [attr.aria-expanded]="mobileMenuOpen()"
+          aria-label="Apri menu di navigazione"
+          class="md:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+        >
+          <mat-icon>{{ mobileMenuOpen() ? 'close' : 'menu' }}</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    @if (mobileMenuOpen()) {
+      <nav class="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1" aria-label="Navigazione mobile">
+        <button
+          type="button"
+          (click)="navigateTo('verify')"
+          class="w-full text-left px-3 py-2 text-sm font-medium rounded-lg cursor-pointer"
+          [class.bg-slate-100]="activeSection() === 'verify'"
+          [class.text-slate-900]="activeSection() === 'verify'"
+          [class.text-slate-600]="activeSection() !== 'verify'"
+        >
+          Verifica RDP
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('scope')"
+          class="w-full text-left px-3 py-2 text-sm font-medium rounded-lg cursor-pointer"
+          [class.bg-slate-100]="activeSection() === 'scope'"
+          [class.text-slate-900]="activeSection() === 'scope'"
+          [class.text-slate-600]="activeSection() !== 'scope'"
+        >
+          Scope Accredia
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('history')"
+          class="w-full text-left px-3 py-2 text-sm font-medium rounded-lg cursor-pointer"
+          [class.bg-slate-100]="activeSection() === 'history'"
+          [class.text-slate-900]="activeSection() === 'history'"
+          [class.text-slate-600]="activeSection() !== 'history'"
+        >
+          Storico ({{ historyCount() }})
+        </button>
+        <button
+          type="button"
+          (click)="navigateTo('protocol')"
+          class="w-full text-left px-3 py-2 text-sm font-medium rounded-lg cursor-pointer"
+          [class.bg-slate-100]="activeSection() === 'protocol'"
+          [class.text-slate-900]="activeSection() === 'protocol'"
+          [class.text-slate-600]="activeSection() !== 'protocol'"
+        >
+          Protocollo
+        </button>
+      </nav>
+    }
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
+    @switch (activeSection()) {
+      @case ('verify') {
+        @if (currentReport(); as report) {
+          <app-report-viewer [report]="report" />
+        } @else {
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            <div class="xl:col-span-8">
+              <app-upload-workspace
+                [scopeMetadata]="scopeMetadata()"
+                [scopeCount]="scopeEntries().length"
+                [isVerifying]="isVerifying()"
+                [isParsingScope]="isParsingScope()"
+                [apiError]="verifyError()"
+                [scopeError]="scopeError()"
+                (runVerification)="onRunVerification($event)"
+                (loadDemo)="onLoadDemo($event)"
+                (replaceScope)="onReplaceScope($event)"
+                (resetScope)="onResetScope()"
+                (inspectScope)="navigateTo('scope')"
+              />
+            </div>
+
+            <!-- Right Reference Column: 7 Controls Checklist -->
+            <aside class="xl:col-span-4 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+              <div class="space-y-1 border-b border-slate-200 pb-4">
+                <p class="text-xs text-slate-500">Checklist di controllo</p>
+                <h2 class="text-base font-semibold text-slate-900">
+                  7 verifiche formali applicate
+                </h2>
+              </div>
+
+              <ol class="space-y-3.5">
+                @for (step of checklistSteps; track step.num) {
+                  <li class="flex items-start gap-3">
+                    <span class="font-mono text-xs font-semibold text-slate-400 pt-0.5 tabular-nums shrink-0">
+                      {{ step.num }}
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-slate-900">{{ step.title }}</p>
+                      <p class="text-xs text-slate-500 mt-0.5">{{ step.detail }}</p>
+                    </div>
+                  </li>
+                }
+              </ol>
+
+              <div class="pt-4 border-t border-slate-200 flex items-center justify-between">
+                <button
+                  type="button"
+                  (click)="navigateTo('protocol')"
+                  class="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 cursor-pointer"
+                >
+                  <mat-icon class="icon-sm">menu_book</mat-icon>
+                  <span>Leggi criteri completi</span>
+                </button>
+              </div>
+            </aside>
+          </div>
+        }
+      }
+
+      @case ('scope') {
+        <app-scope-explorer
+          [metadata]="scopeMetadata()"
+          [entries]="scopeEntries()"
+          [isParsing]="isParsingScope()"
+          [parseError]="scopeError()"
+          (replaceScope)="onReplaceScope($event)"
+          (resetScope)="onResetScope()"
+        />
+      }
+
+      @case ('history') {
+        <app-history-panel
+          [items]="historyItems()"
+          (openReport)="onOpenHistoryReport($event)"
+          (deleteItem)="onDeleteHistoryItem($event)"
+          (clearAll)="onClearHistory()"
+          (startNew)="startNewVerification()"
+        />
+      }
+
+      @case ('protocol') {
+        <app-protocol-reference />
+      }
+    }
+  </main>
+
+  <!-- Quiet Legal / Domain Footer -->
+  <footer class="border-t border-slate-200 bg-white mt-auto no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-slate-500">
+      <p class="max-w-4xl leading-relaxed">
+        {{ disclaimer }}
+      </p>
+      <span class="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-400">
+        ISO/IEC 17025:2018
+      </span>
+    </div>
+  </footer>
+</div>
